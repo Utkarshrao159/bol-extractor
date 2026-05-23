@@ -1,0 +1,416 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>BoL Extractor — LangGraph Agent</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --bg: #f8f9fa; --surface: #ffffff; --border: #e2e8f0;
+    --primary: #4f46e5; --primary-light: #eef2ff;
+    --text: #1e293b; --muted: #64748b;
+    --success: #059669; --success-bg: #ecfdf5;
+    --warn: #d97706; --warn-bg: #fffbeb;
+    --error: #dc2626; --error-bg: #fef2f2;
+    --radius: 10px; --shadow: 0 1px 3px rgba(0,0,0,.08);
+  }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+         background: var(--bg); color: var(--text); min-height: 100vh; }
+  header { background: var(--surface); border-bottom: 1px solid var(--border);
+           padding: 1rem 2rem; display: flex; align-items: center; gap: 12px; }
+  .logo { width: 32px; height: 32px; background: var(--primary); border-radius: 8px;
+          display: flex; align-items: center; justify-content: center; color: #fff;
+          font-size: 16px; font-weight: 700; }
+  header h1 { font-size: 17px; font-weight: 600; }
+  header p  { font-size: 12px; color: var(--muted); }
+  .badge { font-size: 11px; padding: 2px 8px; background: var(--primary-light);
+           color: var(--primary); border-radius: 99px; margin-left: auto; font-weight: 500; }
+  main { max-width: 1100px; margin: 0 auto; padding: 2rem; display: grid;
+         grid-template-columns: 1fr 1fr; gap: 1.5rem; }
+  @media(max-width:720px){ main { grid-template-columns: 1fr; } }
+  .panel { background: var(--surface); border: 1px solid var(--border);
+           border-radius: var(--radius); box-shadow: var(--shadow); overflow: hidden; }
+  .panel-header { padding: .75rem 1.25rem; border-bottom: 1px solid var(--border);
+                  display: flex; align-items: center; justify-content: space-between; }
+  .panel-header h2 { font-size: 14px; font-weight: 600; }
+  .panel-header span { font-size: 11px; color: var(--muted); }
+  textarea { width: 100%; height: 340px; border: none; outline: none; resize: none;
+             padding: 1rem 1.25rem; font-size: 13px; font-family: 'SF Mono', monospace;
+             color: var(--text); background: transparent; line-height: 1.7; }
+  .actions { padding: .75rem 1.25rem; border-top: 1px solid var(--border);
+             display: flex; gap: 8px; align-items: center; }
+  .btn { padding: 8px 18px; border-radius: 8px; font-size: 13px; font-weight: 500;
+         cursor: pointer; border: none; transition: all .15s; }
+  .btn-primary { background: var(--primary); color: #fff; }
+  .btn-primary:hover { background: #4338ca; }
+  .btn-primary:disabled { background: #a5b4fc; cursor: not-allowed; }
+  .btn-ghost { background: transparent; color: var(--muted);
+               border: 1px solid var(--border); }
+  .btn-ghost:hover { background: var(--bg); }
+  .status { font-size: 12px; color: var(--muted); margin-left: auto; }
+
+  /* Results panel */
+  #results-body { padding: 1rem 1.25rem; min-height: 340px; overflow-y: auto;
+                  max-height: 520px; }
+  .empty-state { height: 300px; display: flex; flex-direction: column;
+                 align-items: center; justify-content: center; gap: 8px;
+                 color: var(--muted); }
+  .empty-icon { font-size: 40px; opacity: .25; }
+  .spinner { width: 32px; height: 32px; border: 3px solid var(--border);
+             border-top-color: var(--primary); border-radius: 50%;
+             animation: spin .7s linear infinite; margin: 0 auto; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .loading-state { height: 300px; display: flex; flex-direction: column;
+                   align-items: center; justify-content: center; gap: 12px;
+                   color: var(--muted); font-size: 13px; }
+
+  /* Hold banner */
+  .hold-banner { background: #dc2626; color: #fff; padding: 10px 14px;
+                 border-radius: 8px; font-size: 13px; font-weight: 600;
+                 margin-bottom: 12px; display: flex; align-items: center; gap: 8px; }
+
+  /* Completeness bar */
+  .completeness { display: flex; align-items: center; gap: 10px; margin-bottom: 12px;
+                  padding: 10px 12px; background: var(--success-bg);
+                  border-radius: 8px; border: 1px solid #a7f3d0; }
+  .completeness.warn { background: var(--warn-bg); border-color: #fcd34d; }
+  .completeness-label { font-size: 12px; font-weight: 600; color: var(--success); }
+  .completeness.warn .completeness-label { color: var(--warn); }
+  .bar-bg { flex: 1; height: 6px; background: #d1fae5; border-radius: 99px; overflow: hidden; }
+  .completeness.warn .bar-bg { background: #fde68a; }
+  .bar-fill { height: 100%; background: var(--success); border-radius: 99px; transition: width .5s; }
+  .completeness.warn .bar-fill { background: var(--warn); }
+  .pct { font-size: 12px; font-weight: 600; color: var(--success); min-width: 34px; text-align: right; }
+  .completeness.warn .pct { color: var(--warn); }
+
+  /* Validation issues */
+  .issues { margin-bottom: 12px; }
+  .issue-item { font-size: 12px; color: var(--error); padding: 4px 0;
+                display: flex; align-items: center; gap: 6px; }
+  .issue-item::before { content: '⚠'; font-size: 11px; }
+
+  /* Anomaly section */
+  .anomaly-section { margin-bottom: 14px; }
+  .section-label { font-size: 11px; font-weight: 700; text-transform: uppercase;
+                   letter-spacing: .6px; color: var(--muted); margin-bottom: 6px; }
+  .anomaly-item { font-size: 12px; padding: 7px 10px; border-radius: 6px;
+                  margin-bottom: 4px; display: flex; align-items: flex-start; gap: 8px;
+                  line-height: 1.4; }
+  .anomaly-item:last-child { margin-bottom: 0; }
+  .anomaly-critical { background: var(--error-bg); color: #b91c1c;
+                      border: 1px solid #fecaca; }
+  .anomaly-warning  { background: var(--warn-bg); color: #92400e;
+                      border: 1px solid #fde68a; }
+  .anomaly-icon { flex-shrink: 0; font-size: 13px; }
+
+  /* Fields grid */
+  .fields-grid { display: grid; gap: 0; }
+  .field-row { display: grid; grid-template-columns: 160px 1fr;
+               gap: 8px; align-items: start; padding: 6px 0;
+               border-bottom: 1px solid var(--border); }
+  .field-row:last-child { border-bottom: none; }
+  .field-key { font-size: 12px; color: var(--muted); font-weight: 500; padding-top: 1px; }
+  .field-val-wrap { display: flex; align-items: flex-start; gap: 6px; flex-wrap: wrap; }
+  .field-val { font-size: 13px; color: var(--text); word-break: break-word; }
+  .field-val.null { color: #cbd5e1; font-style: italic; }
+
+  /* Confidence badges */
+  .conf-badge { display: inline-block; font-size: 10px; font-weight: 700;
+                padding: 1px 6px; border-radius: 99px; flex-shrink: 0;
+                text-transform: uppercase; letter-spacing: .3px; margin-top: 2px; }
+  .conf-high   { background: #dcfce7; color: #15803d; }
+  .conf-medium { background: #fef9c3; color: #a16207; }
+  .conf-low    { background: #fee2e2; color: #b91c1c; }
+
+  /* Pipeline steps */
+  .pipeline { display: flex; align-items: center; gap: 6px; padding: .75rem 1.25rem;
+              background: var(--primary-light); border-bottom: 1px solid #c7d2fe;
+              font-size: 11px; color: var(--primary); flex-wrap: wrap; }
+  .step { display: flex; align-items: center; gap: 4px; font-weight: 500; }
+  .step-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--primary); }
+  .step-dot.conditional { background: transparent; border: 2px solid var(--primary); }
+  .arrow { color: #a5b4fc; }
+
+  /* Export bar */
+  #export-bar { padding: .75rem 1.25rem; border-top: 1px solid var(--border);
+                display: none; gap: 8px; align-items: center; }
+  #export-bar .export-label { font-size: 12px; color: var(--muted); margin-right: 2px; }
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">B</div>
+  <div>
+    <h1>BoL Field Extractor</h1>
+    <p>Powered by LangGraph · Llama 3.1 (Groq)</p>
+  </div>
+  <span class="badge">LangGraph Agent</span>
+</header>
+
+<main>
+  <!-- Input panel -->
+  <div class="panel">
+    <div class="panel-header">
+      <h2>Bill of Lading — raw text</h2>
+      <span>Paste any BoL document text</span>
+    </div>
+    <div class="pipeline">
+      <span class="step"><span class="step-dot"></span> Extract</span>
+      <span class="arrow">→</span>
+      <span class="step"><span class="step-dot"></span> Validate</span>
+      <span class="arrow">→</span>
+      <span class="step"><span class="step-dot"></span> Anomaly</span>
+      <span class="arrow">→</span>
+      <span class="step"><span class="step-dot conditional"></span> Alert (if critical)</span>
+    </div>
+    <textarea id="input" placeholder="Paste your Bill of Lading text here...&#10;&#10;Or click 'Load sample' to try with an example document."></textarea>
+    <div class="actions">
+      <button class="btn btn-primary" id="extractBtn" onclick="extract()">Extract fields</button>
+      <button class="btn btn-ghost" onclick="loadSample()">Load sample</button>
+      <button class="btn btn-ghost" onclick="clearAll()">Clear</button>
+      <span class="status" id="statusMsg"></span>
+    </div>
+  </div>
+
+  <!-- Results panel -->
+  <div class="panel">
+    <div class="panel-header">
+      <h2>Extracted fields</h2>
+      <span id="fieldCount">—</span>
+    </div>
+    <div id="results-body">
+      <div class="empty-state">
+        <div class="empty-icon">📄</div>
+        <div>Paste a BoL document and click Extract</div>
+      </div>
+    </div>
+    <div id="export-bar">
+      <span class="export-label">Export:</span>
+      <button class="btn btn-ghost" onclick="exportJSON()">JSON</button>
+      <button class="btn btn-ghost" onclick="exportCSV()">CSV</button>
+    </div>
+  </div>
+</main>
+
+<script>
+const FIELD_LABELS = {
+  bill_of_lading_number: "B/L Number",
+  date_of_issue:         "Date of Issue",
+  place_of_issue:        "Place of Issue",
+  shipper_name:          "Shipper",
+  consignee_name:        "Consignee",
+  notify_party:          "Notify Party",
+  port_of_loading:       "Port of Loading",
+  port_of_discharge:     "Port of Discharge",
+  vessel_name:           "Vessel",
+  voyage_number:         "Voyage No.",
+  container_number:      "Container No.",
+  seal_number:           "Seal No.",
+  description_of_goods:  "Goods Description",
+  gross_weight:          "Gross Weight",
+  measurement:           "Measurement",
+  number_of_packages:    "No. of Packages",
+  freight_terms:         "Freight Terms",
+};
+
+let _lastFields = null;
+
+function getFieldValue(f) {
+  if (f && typeof f === 'object' && 'value' in f) return f.value;
+  return f;
+}
+
+function escAttr(s) {
+  return String(s || '')
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+function csvEscape(val) {
+  if (val === null || val === undefined) return '';
+  const s = String(val);
+  if (s.includes(',') || s.includes('"') || s.includes('\n')) {
+    return '"' + s.replace(/"/g, '""') + '"';
+  }
+  return s;
+}
+
+async function loadSample() {
+  const res = await fetch('/sample');
+  const data = await res.json();
+  document.getElementById('input').value = data.text;
+  setStatus('Sample loaded — click Extract to run the agent.');
+}
+
+function clearAll() {
+  _lastFields = null;
+  document.getElementById('input').value = '';
+  document.getElementById('results-body').innerHTML = `
+    <div class="empty-state">
+      <div class="empty-icon">📄</div>
+      <div>Paste a BoL document and click Extract</div>
+    </div>`;
+  document.getElementById('fieldCount').textContent = '—';
+  document.getElementById('export-bar').style.display = 'none';
+  setStatus('');
+}
+
+function setStatus(msg) {
+  document.getElementById('statusMsg').textContent = msg;
+}
+
+async function extract() {
+  const text = document.getElementById('input').value.trim();
+  if (!text) { setStatus('Please paste some text first.'); return; }
+
+  const btn = document.getElementById('extractBtn');
+  btn.disabled = true;
+  btn.textContent = 'Running agent…';
+  document.getElementById('export-bar').style.display = 'none';
+  setStatus('');
+
+  document.getElementById('results-body').innerHTML = `
+    <div class="loading-state">
+      <div class="spinner"></div>
+      <div>Agent running: extract → validate → anomaly check…</div>
+    </div>`;
+  document.getElementById('fieldCount').textContent = '—';
+
+  try {
+    const res = await fetch('/extract', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || 'Server error');
+    renderResults(data);
+  } catch (e) {
+    document.getElementById('results-body').innerHTML = `
+      <div class="empty-state" style="color:#dc2626">
+        <div>❌ ${e.message}</div>
+      </div>`;
+    setStatus('Error — check your API key.');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Extract fields';
+  }
+}
+
+function renderResults(data) {
+  _lastFields = data.fields || {};
+  const fields     = _lastFields;
+  const validation = fields._validation || {};
+  const issues     = data.issues || [];
+  const anomalies  = data.anomalies || [];
+  const holdFlag   = data.hold_flag;
+  const pct        = validation.completeness_pct || 0;
+  const isWarn     = pct < 80;
+
+  const found = Object.keys(FIELD_LABELS).filter(k => getFieldValue(fields[k])).length;
+  document.getElementById('fieldCount').textContent = `${found} / 17 fields found`;
+
+  let html = '';
+
+  // Hold banner
+  if (holdFlag) {
+    html += `<div class="hold-banner">🚨 ${holdFlag}</div>`;
+  }
+
+  // Completeness bar
+  html += `<div class="completeness ${isWarn ? 'warn' : ''}">
+    <span class="completeness-label">${isWarn ? 'Incomplete' : 'Complete'}</span>
+    <div class="bar-bg"><div class="bar-fill" style="width:${pct}%"></div></div>
+    <span class="pct">${pct}%</span>
+  </div>`;
+
+  // Validation issues
+  if (issues.length) {
+    html += '<div class="issues">';
+    issues.forEach(i => { html += `<div class="issue-item">${i}</div>`; });
+    html += '</div>';
+  }
+
+  // Anomaly section
+  if (anomalies.length) {
+    html += '<div class="anomaly-section">';
+    html += '<div class="section-label">Anomaly Detection</div>';
+    anomalies.forEach(a => {
+      const isCritical = a.severity === 'critical';
+      html += `<div class="anomaly-item ${isCritical ? 'anomaly-critical' : 'anomaly-warning'}">
+        <span class="anomaly-icon">${isCritical ? '🔴' : '🟡'}</span>
+        <span>${a.message}</span>
+      </div>`;
+    });
+    html += '</div>';
+  }
+
+  // Fields grid
+  html += '<div class="fields-grid">';
+  Object.entries(FIELD_LABELS).forEach(([key, label]) => {
+    const raw = fields[key];
+    const val = getFieldValue(raw);
+    const isObj = raw && typeof raw === 'object' && 'value' in raw;
+    const conf = isObj ? raw.confidence : null;
+    const snippet = isObj ? raw.source_snippet : null;
+
+    let valHtml;
+    if (val) {
+      const titleAttr = snippet ? ` title="Source: ${escAttr(snippet)}"` : '';
+      valHtml = `<span class="field-val"${titleAttr}>${val}</span>`;
+      if (conf) {
+        valHtml += `<span class="conf-badge conf-${conf}">${conf}</span>`;
+      }
+    } else {
+      valHtml = `<span class="field-val null">not found</span>`;
+    }
+
+    html += `<div class="field-row">
+      <span class="field-key">${label}</span>
+      <div class="field-val-wrap">${valHtml}</div>
+    </div>`;
+  });
+  html += '</div>';
+
+  document.getElementById('results-body').innerHTML = html;
+  document.getElementById('export-bar').style.display = 'flex';
+  setStatus(`Done at ${new Date().toLocaleTimeString()}`);
+}
+
+function exportJSON() {
+  if (!_lastFields) return;
+  const values = {};
+  Object.keys(FIELD_LABELS).forEach(k => {
+    values[k] = getFieldValue(_lastFields[k]) || null;
+  });
+  const blob = new Blob([JSON.stringify(values, null, 2)], { type: 'application/json' });
+  triggerDownload(blob, 'bol-extract.json');
+}
+
+function exportCSV() {
+  if (!_lastFields) return;
+  const rows = [['Field', 'Value']];
+  Object.entries(FIELD_LABELS).forEach(([k, label]) => {
+    rows.push([csvEscape(label), csvEscape(getFieldValue(_lastFields[k]) || '')]);
+  });
+  const csv = rows.map(r => r.join(',')).join('\r\n');
+  const blob = new Blob([csv], { type: 'text/csv' });
+  triggerDownload(blob, 'bol-extract.csv');
+}
+
+function triggerDownload(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+</script>
+</body>
+</html>
